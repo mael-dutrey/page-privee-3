@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Ancêtres</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icone-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ancêtres">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#fbf7ef">
+<style>
+  html,body{margin:0;min-height:100%;background:#fbf7ef;color:#1d2731}
+  body{display:flex;align-items:center;justify-content:center;min-height:100vh;font:22px/1.45 Georgia,"Times New Roman",serif;
+    padding:24px max(16px,env(safe-area-inset-right,0px)) 24px max(16px,env(safe-area-inset-left,0px));box-sizing:border-box}
+  .carte{width:100%;max-width:520px;text-align:center}
+  .carte.large{max-width:760px}
+  .icone{width:120px;height:120px;border-radius:26px;box-shadow:0 2px 10px rgba(29,39,49,.15)}
+  p{margin:0 0 18px}
+  form{display:none;margin-top:22px}
+  input{width:100%;box-sizing:border-box;font:inherit;font-size:26px;padding:14px 16px;border:2px solid #c9b994;border-radius:14px;background:#fff;color:#1d2731;text-align:center}
+  input:focus{outline:none;border-color:#1d4c63}
+  button{font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .ouvrir{margin-top:16px;width:100%;font-size:26px;padding:14px;border:0;border-radius:14px;background:#1d4c63;color:#fff}
+  #etat{min-height:32px;margin-top:18px;color:#5b4a2e}
+  #etat.faux{color:#9b2f1f}
+  .portes{display:none;grid-template-columns:1fr 1fr;gap:24px}
+  .portes.on{display:grid}
+  .porte{display:flex;flex-direction:column;align-items:center;gap:18px;padding:34px 16px 30px;border:1px solid #d6c9b2;border-radius:22px;
+    background:#fff;color:#1d4c63;box-shadow:0 1px 2px rgba(40,30,15,.08),0 8px 28px rgba(40,30,15,.10)}
+  .porte:active{transform:scale(.985)}
+  .porte img{width:150px;height:150px;border-radius:32px;box-shadow:0 2px 10px rgba(29,39,49,.15)}
+  .porte span{font-size:40px;line-height:1.1}
+  @media (max-width:520px){ .portes{grid-template-columns:1fr;gap:16px} .porte{flex-direction:row;padding:18px 20px} .porte img{width:84px;height:84px;border-radius:20px} .porte span{font-size:32px} }
+</style>
+</head>
+<body>
+<div class="carte" id="carte">
+  <img class="icone" id="icone" src="icone-180.png" alt="">
+  <form id="f" autocomplete="off">
+    <p>Pour ouvrir la page, tape le code.</p>
+    <input id="code" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="Le code">
+    <button class="ouvrir" type="submit">Ouvrir</button>
+  </form>
+  <div class="portes" id="portes">
+    <button type="button" class="porte" data-porte="papi"><img src="papi/icone-180.png" alt=""><span>Papi</span></button>
+    <button type="button" class="porte" data-porte="mamie"><img src="mamie/icone-180.png" alt=""><span>Mamie</span></button>
+  </div>
+  <div id="etat" role="status">Ouverture…</div>
+</div>
+<script>
+var CONF = {"sel":"IYb0HorGe36tniRJR9a+ZA==","tours":600000,"pages":{"papi":{"parts":[{"f":"papi/p0.bin","iv":"Waa11mB3NqrkCztq","n":5029350},{"f":"papi/p1.bin","iv":"FYLleZb2dLdqRY3B","n":5029350},{"f":"papi/p2.bin","iv":"OpXt3ZeQhpzexBao","n":5029350},{"f":"papi/p3.bin","iv":"YONO8LAkBvxqIpKV","n":5029350},{"f":"papi/p4.bin","iv":"2KrA4ou9PWa4y1FP","n":5029346}]},"mamie":{"parts":[{"f":"mamie/p0.bin","iv":"Mi4SqXMRiOxcXECq","n":8733123},{"f":"mamie/p1.bin","iv":"NrdCbmf8nHRta7Oh","n":8733123},{"f":"mamie/p2.bin","iv":"iuG6y8gbq8S1bUCC","n":8733123},{"f":"mamie/p3.bin","iv":"0R5sRp0M6zS2du4Q","n":8733123},{"f":"mamie/p4.bin","iv":"JYL8bxPUVJaBLwCy","n":8733122}]}},"temoin":{"iv":"4354Pbfy4xbCl/Al","c":"IOcMoovom3uiUqw71qSYYWSLQCzFgTzvNHVTm2G+pJs="},"v":"essai-39a0b2fd4bd1"};
+var CLE_CODE = 'ancetres-code';
+var etat = document.getElementById('etat');
+var form = document.getElementById('f');
+var portes = document.getElementById('portes');
+var CLE = null;
+
+function dire(t, faux) { etat.textContent = t; etat.className = faux ? 'faux' : ''; etat.style.display = t ? '' : 'none'; }
+function normalise(s) {
+  return s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+function deB64(s) { var b = atob(s), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+function lire(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function ecrire(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
+function porteDemandee() { var m = /[?&]porte=(papi|mamie)\b/.exec(location.search); return m ? m[1] : null; }
+
+if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js').catch(function () {}); }
+
+// un morceau : d'abord ce qui est gardé sur l'iPad, sinon le réseau, et on le garde pour la prochaine fois
+function morceau(nom) {
+  var cache = window.caches ? caches.open(CONF.v) : Promise.resolve(null);
+  return cache.then(function (c) {
+    return (c ? c.match(nom) : Promise.resolve(null)).then(function (r) {
+      if (r) return r.arrayBuffer();
+      return fetch(nom).then(function (rep) {
+        if (!rep.ok) throw new Error('reseau');
+        if (c) c.put(nom, rep.clone()).catch(function () {});
+        return rep.arrayBuffer();
+      }, function () { throw new Error('reseau'); });
+    });
+  });
+}
+
+// le code se vérifie sur un petit témoin chiffré, avant de choisir une porte
+function verifie(code) {
+  return crypto.subtle.importKey('raw', new TextEncoder().encode(normalise(code)), 'PBKDF2', false, ['deriveKey'])
+    .then(function (base) {
+      return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: deB64(CONF.sel), iterations: CONF.tours, hash: 'SHA-256' },
+        base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    })
+    .then(function (k) {
+      return crypto.subtle.decrypt({ name: 'AES-GCM', iv: deB64(CONF.temoin.iv) }, k, deB64(CONF.temoin.c)).then(function () { return k; },
+        function () { throw new Error('code'); });
+    });
+}
+
+function entrer(code) {
+  form.style.display = 'none'; portes.classList.remove('on');
+  dire('Ouverture…');
+  verifie(code).then(function (k) {
+    CLE = k; ecrire(CLE_CODE, code);
+    var p = porteDemandee();
+    if (p && CONF.pages[p]) ouvrePage(p); else montrePortes();
+  }).catch(function (e) {
+    if (e && e.message === 'code') { ecrire(CLE_CODE, null); demander('Ce n’est pas le bon code. Réessaie.'); }
+    else demander('La page ne s’est pas ouverte. Réessaie.');
+  });
+}
+
+function montrePortes() {
+  document.getElementById('icone').style.display = 'none';
+  document.getElementById('carte').classList.add('large');
+  dire(''); portes.classList.add('on');
+}
+
+function ouvrePage(p) {
+  var page = CONF.pages[p];
+  portes.classList.remove('on');
+  document.getElementById('carte').classList.remove('large');
+  var ic = document.getElementById('icone'); ic.src = p + '/icone-180.png'; ic.style.display = '';
+  try { history.replaceState(null, '', './?porte=' + p); } catch (x) {}
+  var morceaux = [], i = 0;
+  function suivant() {
+    if (i >= page.parts.length) return Promise.resolve(morceaux);
+    var q = page.parts[i];
+    dire(page.parts.length > 1 ? 'Chargement… ' + (i + 1) + ' sur ' + page.parts.length : 'Chargement…');
+    return morceau(q.f).then(function (buf) {
+      return crypto.subtle.decrypt({ name: 'AES-GCM', iv: deB64(q.iv) }, CLE, buf).then(function (clair) {
+        morceaux.push(new Uint8Array(clair)); i++; return suivant();
+      }, function () { throw new Error('code'); });
+    });
+  }
+  suivant().then(function () {
+    dire('Ouverture de la page…');
+    var total = 0, j, pos = 0;
+    for (j = 0; j < morceaux.length; j++) total += morceaux[j].length;
+    var tout = new Uint8Array(total);
+    for (j = 0; j < morceaux.length; j++) { tout.set(morceaux[j], pos); pos += morceaux[j].length; }
+    var tenu = { html: new TextDecoder('utf-8').decode(tout) };
+    // la mémoire de l'iPad : les morceaux déchiffrés et leur assemblage sont lâchés avant d'écrire la page
+    tout = null; morceaux.length = 0;
+    setTimeout(function () { var h = tenu.html; tenu.html = null; document.open(); document.write(h); h = null; document.close(); }, 30);
+  }).catch(function (e) {
+    if (e && e.message === 'reseau') { dire('Pas de connexion : la première ouverture de cette page demande le wifi.', true); }
+    else { dire('La page ne s’est pas ouverte. Réessaie.', true); }
+    setTimeout(montrePortes, 2500);
+  });
+}
+
+function demander(message) {
+  portes.classList.remove('on');
+  form.style.display = 'block';
+  dire(message || '', !!message);
+}
+
+form.addEventListener('submit', function (e) {
+  e.preventDefault();
+  var v = document.getElementById('code').value;
+  if (normalise(v)) entrer(v);
+});
+portes.addEventListener('click', function (e) {
+  var b = e.target.closest('[data-porte]'); if (b && CLE) ouvrePage(b.getAttribute('data-porte'));
+});
+
+if (!CONF || !window.crypto || !crypto.subtle) { dire('Cet appareil ne peut pas ouvrir la page.', true); }
+else { var garde = lire(CLE_CODE); if (garde) entrer(garde); else demander(''); }
+</script>
+</body>
+</html>
