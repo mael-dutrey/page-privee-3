@@ -1,7 +1,7 @@
-// garde les deux pages pour les ouvrir sans réseau ; version essai-39a0b2fd4bd1
+// garde les deux pages pour les ouvrir sans réseau ; version essai-edd4a0f05d18
 // Tous les sites de mael-dutrey.github.io partagent les caches : on n'efface que ceux du préfixe "essai-".
 var PREFIXE = "essai-";
-var V = "essai-39a0b2fd4bd1";
+var V = "essai-edd4a0f05d18";
 var COQUILLE = ["./","index.html","manifest.json","icone-180.png","icone-512.png","papi/icone-180.png","mamie/icone-180.png"];
 var TOUS = ["./","index.html","manifest.json","icone-180.png","icone-512.png","papi/icone-180.png","mamie/icone-180.png","papi/p0.bin","papi/p1.bin","papi/p2.bin","papi/p3.bin","papi/p4.bin","mamie/p0.bin","mamie/p1.bin","mamie/p2.bin","mamie/p3.bin","mamie/p4.bin"];
 function remplir(c) {
