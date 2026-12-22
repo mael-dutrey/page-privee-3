@@ -2,7 +2,7 @@
 // Toute adresse sous une porte (son nom n'est écrit que dans le sommaire chiffré) est servie depuis le fichier chiffré
 // gardé sur l'appareil, déchiffré à la demande avec la clé d'IndexedDB. Il ne garde rien en mémoire qu'il ne sache
 // relire : arrêté par le système, il repart de la clé et du cache.
-// gabarit 939969e3001ecf7d
+// gabarit d03f0b30511c094b
 importScripts('noyau.js');
 var N = self.NOYAU;
 var BASE = self.registration.scope;                 // se termine par « / »
@@ -57,7 +57,47 @@ self.addEventListener('activate', function (e) {
 });
 
 // la porte a changé la clé ou la version : on relira tout à la prochaine demande
-self.addEventListener('message', function (e) { if (e.data === 'recharger') ETAT = null; });
+self.addEventListener('message', function (e) {
+  if (e.data === 'recharger') ETAT = null;
+  if (e.data === 'suite') e.waitUntil(suite().then(function (reste) { if (e.source) e.source.postMessage({ suite: reste }); }).catch(function () {}));
+});
+
+// La suite du téléchargement (22/12) : une page ouverte la demande, ce service worker avance vingt secondes, dit ce qui reste,
+// et la page redemande. Rien n'est déchiffré ici. L'endroit atteint se note (IndexedDB « suite ») : la lecture suivante reprend là.
+var SUITE = null;
+function suite() {
+  if (!SUITE) {
+    SUITE = avance().then(function (r) { SUITE = null; return r; }, function (err) { SUITE = null; throw err; });
+  }
+  return SUITE;
+}
+function avance() {
+  return Promise.all([etat(), N.lire('etat'), N.lire('suite')]).then(function (r) {
+    if (!r[0] || !r[1]) return 0;
+    var id = r[1].courant.sommaire, liste = N.deuxTemps(r[0][0].s).apres, fin = Date.now() + 20000;
+    var i = r[2] && r[2].sommaire === id ? r[2].i : 0, faits = i, rate = null;
+    function un() {
+      if (rate || i >= liste.length || Date.now() > fin) return Promise.resolve();
+      var n = liste[i++];
+      return garde(n).then(function () { faits++; return un(); }, function (err) { rate = err; });
+    }
+    if (i >= liste.length) return 0;
+    return Promise.all([un(), un()]).then(function () {
+      // un échec (plus de réseau, plus de place) : ce lot se refera, rien n'est perdu de ce qui est déjà gardé
+      if (rate) return -1;
+      return N.ecrire('suite', { sommaire: id, i: faits }).then(function () { return liste.length - faits; });
+    });
+  });
+}
+function garde(nom) {
+  var url = N.urlBlob(BASE, nom);
+  return caches.open(N.CACHE_D).then(function (c) {
+    return c.match(url).then(function (r) {
+      if (r) return;
+      return fetch(url, { cache: 'no-store' }).then(function (rep) { if (!rep.ok) throw new Error('reseau'); return c.put(url, rep); });
+    });
+  });
+}
 
 var ETAT = null;   // promesse : [{cle, s}] pour la version courante puis la précédente, ou null
 function etat() {

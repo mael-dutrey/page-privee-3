@@ -104,10 +104,25 @@
       .then(function (ab) { return JSON.parse(new TextDecoder().decode(ab)); });
   }
 
+  // Deux temps (22/12) : la porte garde d'abord tout ce qui se lit, puis ouvre ; les planches des cartes vues de tout près
+  // (img/gravure/3_… et au-delà, plus de cent mégaoctets) viennent ensuite, pendant la lecture (sw.js, « suite »).
+  // D'ici là la carte montre la planche plus large. Les plus larges d'abord, les deux journaux ensemble.
+  var DE_PRES = /(^|\/)img\/gravure\/([3-9])_[^\/]*$/;
+  function deuxTemps(som) {
+    var avant = {}, apres = [], vu = {};
+    Object.keys(som.f).forEach(function (k) { if (!DE_PRES.test(k)) avant[som.f[k][0]] = som.f[k][2]; });
+    Object.keys(som.f).forEach(function (k) {
+      var m = DE_PRES.exec(k), n = som.f[k][0];
+      if (m && !(n in avant) && !vu[n]) { vu[n] = 1; apres.push([m[2], k, n]); }
+    });
+    apres.sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : 1; });
+    return { avant: avant, apres: apres.map(function (x) { return x[2]; }) };
+  }
+
   G.NOYAU = {
     CACHE_D: CACHE_D, CACHE_C: CACHE_C, BASE_DONNEES: BASE_DONNEES, SUFFIXE: SUFFIXE, ICI: ICI,
     lire: lire, ecrire: ecrire, effacer: effacer,
     deB64: deB64, normalise: normalise, deriver: deriver, ouvrirCle: ouvrirCle, dechiffrer: dechiffrer,
-    urlBlob: urlBlob, tailleBlob: tailleBlob, blob: blob, sommaire: sommaire, porteValide: porteValide,
+    urlBlob: urlBlob, tailleBlob: tailleBlob, blob: blob, sommaire: sommaire, porteValide: porteValide, deuxTemps: deuxTemps,
   };
 })(self);
