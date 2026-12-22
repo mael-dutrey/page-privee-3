@@ -107,7 +107,8 @@
   // Deux temps (22/12) : la porte garde d'abord tout ce qui se lit, puis ouvre ; les planches des cartes vues de tout près
   // (img/gravure/3_… et au-delà, plus de cent mégaoctets) viennent ensuite, pendant la lecture (sw.js, « suite »).
   // D'ici là la carte montre la planche plus large. Les plus larges d'abord, les deux journaux ensemble.
-  var DE_PRES = /(^|\/)img\/gravure\/([3-9])_[^\/]*$/;
+  // Les cartes d'autrefois (img/epoques/…) attendent toutes : personne ne les voit avant d'avoir touché « 1850 » ou « 1770 ».
+  var DE_PRES = /(^|\/)img\/(?:gravure\/(?=[3-9])|epoques\/[^\/]+\/)([0-9])_[^\/]*$/;
   function deuxTemps(som) {
     var avant = {}, apres = [], vu = {};
     Object.keys(som.f).forEach(function (k) { if (!DE_PRES.test(k)) avant[som.f[k][0]] = som.f[k][2]; });

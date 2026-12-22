@@ -2,12 +2,12 @@
 // Toute adresse sous une porte (son nom n'est écrit que dans le sommaire chiffré) est servie depuis le fichier chiffré
 // gardé sur l'appareil, déchiffré à la demande avec la clé d'IndexedDB. Il ne garde rien en mémoire qu'il ne sache
 // relire : arrêté par le système, il repart de la clé et du cache.
-// gabarit d03f0b30511c094b
+// gabarit 167415dc65268f0e
 importScripts('noyau.js');
 var N = self.NOYAU;
 var BASE = self.registration.scope;                 // se termine par « / »
 var CHEMIN_BASE = new URL(BASE).pathname;
-var COQUILLE = ["","404.html","icone-180.png","icone-512.png","index.html","noyau.js","polices/manchette.woff2","polices/sans.woff2","polices/serif.woff2","manifest.json"];                   // la porte, en clair (rempli à la fabrication)
+var COQUILLE = ["","404.html","icone-180.png","icone-512.png","index.html","noyau.js","polices/manchette.woff2","polices/serif.woff2","manifest.json"];                   // la porte, en clair (rempli à la fabrication)
 
 // Une ancienne page à la même adresse (son service worker s'appelait aussi sw.js) : la première ouverture après l'échange
 // est encore servie par l'ancien service worker, depuis son cache. Le nouveau prend alors la main tout de suite et recharge
