@@ -46,7 +46,7 @@ a{color:inherit;text-decoration:none}
 .colonne{max-width:var(--lecture);margin:var(--e8) auto 0}
 .invite{font:400 22px/1.45 var(--serif);text-align:center;text-wrap:balance}
 .champ{display:block;width:100%;margin-top:var(--e6);min-height:72px;padding:0 0 var(--e2);border-bottom:1px solid var(--encre);
-  font:600 36px/1.2 var(--serif);text-align:center;letter-spacing:.01em;caret-color:var(--encre)}
+  font:600 26px/1.3 var(--serif);text-align:center;letter-spacing:.01em;caret-color:var(--encre)}
 .champ:focus,.champ:focus-visible{outline:none;border-bottom-width:2px;padding-bottom:7px}
 .etat{min-height:28px;margin-top:var(--e4);font:500 18px/1.4 var(--serif);text-align:center}
 .bouton{display:flex;align-items:center;justify-content:center;width:100%;min-height:56px;margin-top:var(--e3);padding:0 var(--e5);
@@ -59,20 +59,31 @@ a{color:inherit;text-decoration:none}
 .jauge span{display:block;height:100%;background:var(--encre);transform-origin:0 50%;transform:scaleX(0);transition:transform var(--d-moyen) var(--courbe)}
 .avance{margin-top:var(--e3);font:500 17px/1.35 var(--serif);font-variant-numeric:tabular-nums lining-nums;text-align:center}
 
+.suite{margin-top:var(--e5);font:400 17px/1.4 var(--serif);color:var(--gris,#5e5d59);text-align:center;font-variant-numeric:tabular-nums lining-nums}
+.suite[hidden]{display:none}
+
 /* les portes : des colonnes séparées d'un filet */
-.portes{list-style:none;display:grid;grid-template-columns:repeat(var(--n,2),minmax(0,1fr));margin-top:var(--e7);border-top:1px solid var(--encre)}
-.portes li+li{border-left:1px solid var(--encre)}
-.porte{display:flex;flex-direction:column;justify-content:space-between;gap:var(--e6);height:100%;padding:var(--e6) var(--e6) var(--e5)}
+.portes{list-style:none;display:grid;grid-template-columns:repeat(var(--n,2),minmax(0,1fr));margin-top:var(--e5)}
+.portes li{position:relative}
+.portes li+li::before{content:"";position:absolute;left:0;top:0;bottom:0;border-left:1px solid var(--encre)}
+.porte{display:flex;flex-direction:column;height:100%;padding:0 var(--e5) var(--e4)}
+.portes li:first-child .porte{padding-left:0}
+.portes li:last-child .porte{padding-right:0}
+.porte-une{display:block;width:100%;height:auto;aspect-ratio:3/2;object-fit:cover;object-position:50% 50%;filter:grayscale(1) brightness(var(--k,1)) contrast(var(--c,1.06)) sepia(.16);mix-blend-mode:multiply}
+.porte-une.bas{object-position:50% 100%}
+.porte-une+h2{margin-top:var(--e5)}
+.porte .lire{margin-top:auto;padding-top:var(--e4)}
 .porte h2{font:700 44px/1.06 var(--serif);letter-spacing:-.02em;text-wrap:balance}
 .lire{display:inline-flex;align-items:center;gap:4px;font:600 18px/1 var(--serif);white-space:nowrap}
 .lire svg{width:18px;height:18px;flex:none}
-.porte:active{background:var(--encre);color:var(--papier)}
+.porte:active h2,.porte:active .lire{opacity:.6}
 @media (max-width:640px){
   .manchette h1{font-size:52px}
   .portes{grid-template-columns:1fr}
-  .portes li+li{border-left:0;border-top:1px solid var(--encre)}
-  .porte{padding:var(--e5) 0}
-  .porte:active{box-shadow:0 0 0 8px var(--encre)}
+  .portes li+li{border-top:1px solid var(--encre)}
+  .portes li+li::before{content:none}
+  .porte,.portes li:first-child .porte,.portes li:last-child .porte{padding:var(--e5) 0}
+  .portes li:first-child .porte{padding-top:0}
   .porte h2{font-size:36px}
 }
 @media (orientation:landscape) and (min-width:1000px){ .manchette h1{font-size:96px} .colonne{margin-top:var(--e7)} }
@@ -108,6 +119,7 @@ a{color:inherit;text-decoration:none}
     </section>
 
     <ul class="portes" id="portes" hidden></ul>
+    <p class="suite" id="suite" role="status" aria-live="polite" hidden></p>
 
     <section class="colonne" id="message" hidden>
       <p class="invite" id="message-texte"></p>
@@ -148,13 +160,20 @@ a{color:inherit;text-decoration:none}
 
   function demarrer() {
     if (enCours) return; enCours = true;
-    Promise.all([N.lire('kek'), N.lire('etat'), porteJson()]).then(function (r) {
+    var enLigneDit = porteJson();
+    Promise.all([N.lire('kek'), N.lire('etat')]).then(function (g) {
+      // un journal déjà gardé en entier n'attend pas un wifi muet (la page restait vide 8 secondes, 23/12) : une seconde et demie,
+      // puis il s'ouvre tel qu'il est ; la nouvelle version, s'il y en a une, se prépare derrière
+      var entier = !!(g[0] && g[1] && g[1].courant && g[1].complet === g[1].courant.sommaire);
+      var vite = entier ? Promise.race([enLigneDit, new Promise(function (ok) { setTimeout(function () { ok('tard'); }, 1500); })]) : enLigneDit;
+      return vite.then(function (pj) { if (pj === 'tard') plusTard(enLigneDit); return [g[0], g[1], pj === 'tard' ? null : pj]; });
+    }).then(function (r) {
       KEK = r[0] || null; ET = r[1] || null;
       PJ = r[2] || (ET && ET.courant) || null;
       var enLigne = !!r[2];
       enCours = false;
       if (!PJ) return message('Il faut le wifi pour ouvrir le journal la première fois.', true);
-      if (!KEK) return demanderCode('');
+      if (!KEK) return codeGarde();
       return N.ouvrirCle(PJ, KEK).then(function (cle) { CLE = cle; return preparerOuRepli(); }, function (e) {
         if (e && e.message === 'code') {
           // hors ligne, la clé gardée ne s'efface jamais : on attend le wifi pour relire porte.json
@@ -167,7 +186,28 @@ a{color:inherit;text-decoration:none}
     }).catch(function (e) { enCours = false; panne(e); });
   }
 
+  // la nouvelle version arrivée après l'ouverture : elle se garde sans rien changer à l'écran, et sert la fois suivante
+  function plusTard(p) {
+    p.then(function (pj) {
+      if (!pj || !KEK || !ET || !ET.courant || pj.sommaire === ET.courant.sommaire) return;
+      return N.ouvrirCle(pj, KEK).then(function (cle) { return N.sommaire(BASE, pj, cle, true); }).then(function (som) {
+        var noms = Object.keys(N.deuxTemps(som).avant), i = 0;
+        var un = function () { return i < noms.length ? N.blob(BASE, noms[i++], true).then(un) : null; };
+        return Promise.all([un(), un()]).then(function () { ET = { courant: pj, precedent: ET.courant, complet: pj.sommaire, menage: true }; return N.ecrire('etat', ET); });
+      });
+    }).catch(function () {});
+  }
+
   // ---------- 2. le code ----------
+  // la page d'avant gardait le code sur l'appareil et s'ouvrait seule : le même code ouvre le journal, on ne le redemande pas
+  function codeGarde() {
+    var v = null; try { v = localStorage.getItem('ancetres-code'); } catch (x) {}
+    if (!v || !N.normalise(v)) return demanderCode('');
+    return N.deriver(v, PJ.sel, PJ.tours).then(function (kek) {
+      return N.ouvrirCle(PJ, kek).then(function (cle) { KEK = kek; CLE = cle; return N.ecrire('kek', kek); });
+    }).then(function () { demandeGarder(); return preparerOuRepli(); }, function () { demanderCode(''); });
+  }
+  function demandeGarder() { try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (x) {} }
   function demanderCode(t) {
     $('code-etat').textContent = t; montre('code');
     try { $('champ').focus({ preventScroll: true }); } catch (x) {}
@@ -184,13 +224,14 @@ a{color:inherit;text-decoration:none}
       });
     }).then(function () {
       enCours = false; $('ouvrir').disabled = false; $('champ').value = '';
-      try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (x) {}
+      demandeGarder();
       return preparerOuRepli();
     }, function (err) {
       enCours = false; $('ouvrir').disabled = false;
       if (err && err.message === 'code') {
         demanderCode('Ce n’est pas le bon code. Vérifie chaque lettre, puis touche « Ouvrir ».');
-        try { $('champ').select(); } catch (x) {}
+        // rien n'est sélectionné : une touche effaçait tout le code tapé, au lieu de corriger une lettre
+        try { var c = $('champ'); c.setSelectionRange(c.value.length, c.value.length); } catch (x) {}
       } else panne(err);
     }).catch(function (e) { enCours = false; panne(e); });
   });
@@ -232,9 +273,14 @@ a{color:inherit;text-decoration:none}
         ? { courant: PJ, precedent: ET.courant }
         : { courant: PJ, precedent: (ET && ET.precedent) || null };
       nouvel.complet = PJ.sommaire;
+      if (r !== 'deja') nouvel.menage = true;
       ET = nouvel;
-      return N.ecrire('etat', nouvel).then(function () { if (r !== 'deja') return menage(); });
-    }).then(pret).then(ouvrir);
+      return N.ecrire('etat', nouvel);
+    }).then(pret).then(ouvrir).then(function () {
+      // le ménage après l'ouverture : il faisait attendre devant une jauge pleine
+      if (!ET.menage) return;
+      return menage().then(function () { delete ET.menage; return N.ecrire('etat', ET); });
+    });
   }
 
   function telecharger(manque, tailles, noms) {
@@ -288,16 +334,46 @@ a{color:inherit;text-decoration:none}
   function ouvrir() {
     var cible = versValide();
     if (cible) { location.replace(cible); return; }
-    var ul = $('portes'); ul.innerHTML = '';
+    var ul = $('portes'), images = []; ul.innerHTML = '';
     ul.style.setProperty('--n', Math.min(SOM.portes.length, 3));
     SOM.portes.forEach(function (p) {
       var li = document.createElement('li'), a = document.createElement('a'), h = document.createElement('h2'), s = document.createElement('span');
       a.className = 'porte'; a.href = BASE + p.id + '/' + p.entree;
       h.textContent = p.titre || p.nom;
       s.className = 'lire'; s.innerHTML = 'Ouvrir le journal ' + FLECHE;
+      if (p.une) {   // la photo de une, lue dans ce qui vient d'être gardé ; si elle manque, le nom seul
+        var im = document.createElement('img'); im.className = 'porte-une' + (p.une.bas ? ' bas' : ''); im.alt = '';
+        if (p.une.k) im.style.setProperty('--k', p.une.k); if (p.une.c) im.style.setProperty('--c', p.une.c);
+        im.onerror = function () { im.remove(); }; im.src = BASE + p.id + '/' + p.une.src; a.appendChild(im);
+        images.push(im.decode ? im.decode().catch(function () {}) : null);
+      }
       a.appendChild(h); a.appendChild(s); li.appendChild(a); ul.appendChild(li);
     });
-    montre('portes');
+    // les photos d'abord, une seconde au plus : la porte ne se remplit pas sous les yeux
+    Promise.race([Promise.all(images), new Promise(function (r) { setTimeout(r, 1000); })]).then(function () { montre('portes'); laSuite(); });
+  }
+
+  // les cartes détaillées arrivent aussi pendant qu'on est sur cette page, et une ligne dit où elles en sont ; quand tout était
+  // déjà gardé, rien ne s'écrit (23/12 : 350 Mo descendaient sans que personne puisse savoir s'ils étaient là)
+  var SUITE = null;
+  function laSuite() {
+    var sw = navigator.serviceWorker; if (SUITE || !sw) return;
+    var liste = N.deuxTemps(SOM).apres, poids = {}, total = 0, vu = false;
+    Object.keys(SOM.f).forEach(function (k) { poids[SOM.f[k][0]] = SOM.f[k][2]; });
+    liste.forEach(function (n) { total += poids[n]; });
+    if (!total) return;
+    function demande(ms) { clearTimeout(SUITE); SUITE = setTimeout(function () { if (!document.hidden && sw.controller) sw.controller.postMessage('suite-courte'); else demande(3000); }, ms); }
+    sw.addEventListener('message', function (e) {
+      var r = e.data && e.data.suite; if (typeof r !== 'number') return;
+      var el = $('suite');
+      if (r > 0) {
+        var fait = 0; for (var i = 0; i < liste.length - r; i++) fait += poids[liste[i]];
+        vu = true; el.textContent = 'Les cartes détaillées arrivent encore : ' + Math.floor(100 * fait / total) + '\u00a0%.'; el.hidden = false; demande(200);
+      } else if (r < 0) {
+        vu = true; el.textContent = 'Il manque encore des cartes détaillées. Elles viendront avec le wifi.'; el.hidden = false; demande(30000);
+      } else if (vu) { el.textContent = 'Tout est gardé sur cet appareil : le journal s’ouvre aussi sans wifi.'; el.hidden = false; }
+    });
+    demande(300);
   }
   function versValide() {
     if (!VERS || !SOM) return null;

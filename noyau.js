@@ -83,6 +83,15 @@
   // taille en ligne d'un fichier de taille claire t
   function tailleBlob(t) { return 12 + Math.ceil(Math.max(t, 1) / 4096) * 4096 + 16; }
 
+  // un fichier du réseau, en entier ; un wifi accroché mais muet le laissait attendre sans fin (23/12) : quarante secondes, puis on abandonne
+  function amener(url) {
+    var ctl = G.AbortController ? new AbortController() : null, m = setTimeout(function () { if (ctl) ctl.abort(); }, 40000);
+    return G.fetch(url, { cache: 'no-store', signal: ctl ? ctl.signal : undefined }).then(function (rep) {
+      if (!rep.ok) throw new Error(rep.status === 404 ? 'disparu' : 'reseau');
+      return rep.arrayBuffer();
+    }).then(function (b) { clearTimeout(m); return b; }, function (e) { clearTimeout(m); throw e && e.message === 'disparu' ? e : new Error('reseau'); });
+  }
+
   // un fichier chiffré : d'abord ce qui est gardé, sinon le réseau (si permis), et on le garde
   function blob(base, nom, reseau) {
     var url = urlBlob(base, nom);
@@ -90,10 +99,9 @@
       return c.match(url).then(function (r) {
         if (r) return r.arrayBuffer();
         if (!reseau) throw new Error('absent');
-        return G.fetch(url, { cache: 'no-store' }).then(function (rep) {
-          if (!rep.ok) throw new Error(rep.status === 404 ? 'disparu' : 'reseau');
-          return c.put(url, rep.clone()).then(function () { return rep.arrayBuffer(); });
-        }, function () { throw new Error('reseau'); });
+        return amener(url).catch(function (e) { if (e.message !== 'reseau') throw e; return amener(url); }).then(function (buf) {
+          return c.put(url, new Response(buf.slice(0), { headers: { 'Content-Type': 'application/octet-stream' } })).then(function () { return buf; });
+        });
       });
     });
   }
@@ -107,8 +115,9 @@
   // Deux temps (22/12) : la porte garde d'abord tout ce qui se lit, puis ouvre ; les planches des cartes vues de tout près
   // (img/gravure/3_… et au-delà, plus de cent mégaoctets) viennent ensuite, pendant la lecture (sw.js, « suite »).
   // D'ici là la carte montre la planche plus large. Les plus larges d'abord, les deux journaux ensemble.
-  // Les cartes d'autrefois (img/epoques/…) attendent toutes : personne ne les voit avant d'avoir touché « 1850 » ou « 1770 ».
-  var DE_PRES = /(^|\/)img\/(?:gravure\/(?=[3-9])|epoques\/[^\/]+\/)([0-9])_[^\/]*$/;
+  // Les cartes d'autrefois (img/epoques/…) aussi, sauf leurs deux paliers les plus larges (8 Mo chez Papi, rien chez Mamie) :
+  // « 1770 » répond dès l'ouverture, même sans wifi.
+  var DE_PRES = /(^|\/)img\/(?:gravure\/(?=[3-9])|epoques\/[^\/]+\/(?=[2-9]))([0-9])_[^\/]*$/;
   function deuxTemps(som) {
     var avant = {}, apres = [], vu = {};
     Object.keys(som.f).forEach(function (k) { if (!DE_PRES.test(k)) avant[som.f[k][0]] = som.f[k][2]; });
@@ -123,7 +132,7 @@
   G.NOYAU = {
     CACHE_D: CACHE_D, CACHE_C: CACHE_C, BASE_DONNEES: BASE_DONNEES, SUFFIXE: SUFFIXE, ICI: ICI,
     lire: lire, ecrire: ecrire, effacer: effacer,
-    deB64: deB64, normalise: normalise, deriver: deriver, ouvrirCle: ouvrirCle, dechiffrer: dechiffrer,
+    deB64: deB64, normalise: normalise, deriver: deriver, ouvrirCle: ouvrirCle, dechiffrer: dechiffrer, amener: amener,
     urlBlob: urlBlob, tailleBlob: tailleBlob, blob: blob, sommaire: sommaire, porteValide: porteValide, deuxTemps: deuxTemps,
   };
 })(self);

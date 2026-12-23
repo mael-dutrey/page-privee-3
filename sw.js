@@ -2,7 +2,7 @@
 // Toute adresse sous une porte (son nom n'est écrit que dans le sommaire chiffré) est servie depuis le fichier chiffré
 // gardé sur l'appareil, déchiffré à la demande avec la clé d'IndexedDB. Il ne garde rien en mémoire qu'il ne sache
 // relire : arrêté par le système, il repart de la clé et du cache.
-// gabarit 167415dc65268f0e
+// gabarit fd0f00b11e0dd13b
 importScripts('noyau.js');
 var N = self.NOYAU;
 var BASE = self.registration.scope;                 // se termine par « / »
@@ -59,22 +59,22 @@ self.addEventListener('activate', function (e) {
 // la porte a changé la clé ou la version : on relira tout à la prochaine demande
 self.addEventListener('message', function (e) {
   if (e.data === 'recharger') ETAT = null;
-  if (e.data === 'suite') e.waitUntil(suite().then(function (reste) { if (e.source) e.source.postMessage({ suite: reste }); }).catch(function () {}));
+  if (e.data === 'suite' || e.data === 'suite-courte') e.waitUntil(suite(e.data === 'suite' ? 20000 : 4000).then(function (reste) { if (e.source) e.source.postMessage({ suite: reste }); }).catch(function () {}));
 });
 
-// La suite du téléchargement (22/12) : une page ouverte la demande, ce service worker avance vingt secondes, dit ce qui reste,
-// et la page redemande. Rien n'est déchiffré ici. L'endroit atteint se note (IndexedDB « suite ») : la lecture suivante reprend là.
+// La suite du téléchargement (22/12) : une page ouverte la demande, ce service worker avance vingt secondes (quatre depuis la
+// porte, qui montre l'avancement), dit ce qui reste, et la page redemande. Rien n'est déchiffré ici. L'endroit atteint se note (IndexedDB « suite ») : la lecture suivante reprend là.
 var SUITE = null;
-function suite() {
+function suite(ms) {
   if (!SUITE) {
-    SUITE = avance().then(function (r) { SUITE = null; return r; }, function (err) { SUITE = null; throw err; });
+    SUITE = avance(ms).then(function (r) { SUITE = null; return r; }, function (err) { SUITE = null; throw err; });
   }
   return SUITE;
 }
-function avance() {
+function avance(ms) {
   return Promise.all([etat(), N.lire('etat'), N.lire('suite')]).then(function (r) {
     if (!r[0] || !r[1]) return 0;
-    var id = r[1].courant.sommaire, liste = N.deuxTemps(r[0][0].s).apres, fin = Date.now() + 20000;
+    var id = r[1].courant.sommaire, liste = N.deuxTemps(r[0][0].s).apres, fin = Date.now() + ms;
     var i = r[2] && r[2].sommaire === id ? r[2].i : 0, faits = i, rate = null;
     function un() {
       if (rate || i >= liste.length || Date.now() > fin) return Promise.resolve();
@@ -94,7 +94,7 @@ function garde(nom) {
   return caches.open(N.CACHE_D).then(function (c) {
     return c.match(url).then(function (r) {
       if (r) return;
-      return fetch(url, { cache: 'no-store' }).then(function (rep) { if (!rep.ok) throw new Error('reseau'); return c.put(url, rep); });
+      return N.amener(url).then(function (b) { return c.put(url, new Response(b, { headers: { 'Content-Type': 'application/octet-stream' } })); });
     });
   });
 }
