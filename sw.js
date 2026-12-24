@@ -2,7 +2,7 @@
 // Toute adresse sous une porte (son nom n'est écrit que dans le sommaire chiffré) est servie depuis le fichier chiffré
 // gardé sur l'appareil, déchiffré à la demande avec la clé d'IndexedDB. Il ne garde rien en mémoire qu'il ne sache
 // relire : arrêté par le système, il repart de la clé et du cache.
-// gabarit 34447a6a543b344c
+// gabarit 9305719d7319db49
 importScripts('noyau.js');
 var N = self.NOYAU;
 var BASE = self.registration.scope;                 // se termine par « / »
@@ -127,18 +127,29 @@ self.addEventListener('fetch', function (e) {
   var rel;
   try { rel = decodeURIComponent(u.pathname.slice(CHEMIN_BASE.length)); } catch (x) { return; }
   if (rel === 'porte.json' || rel.indexOf('d/') === 0 || rel === 'sw.js') return;   // la porte s'en occupe
-  if (COQUILLE.indexOf(rel) >= 0) { e.respondWith(coquille(rel, e)); return; }
-  e.respondWith(servir(req, rel, u));
+  if (COQUILLE.indexOf(rel) >= 0) { e.respondWith(aTemps(coquille(rel, e), req, u)); return; }
+  e.respondWith(aTemps(servir(req, rel, u), req, u));
 });
+
+// Toujours répondre : une page qui attend plus de 70 secondes, une seule fois, et Safari n'appelle plus jamais ce service worker
+// (24/12, voir « enPlace » dans la porte). Vingt-cinq secondes pour une page, soixante pour ce qu'elle charge.
+function aTemps(p, req, u) {
+  var nav = req.mode === 'navigate', m;
+  var tard = new Promise(function (ok) {
+    m = setTimeout(function () { ok(nav ? page(503, 'La page tarde à venir.', u.href) : new Response('', { status: 503 })); }, nav ? 25000 : 60000);
+  });
+  return Promise.race([p, tard]).then(function (r) { clearTimeout(m); return r; }, function (err) { clearTimeout(m); throw err; });
+}
 
 // la porte : ce qui est gardé tout de suite, et on rafraîchit derrière pour la fois suivante
 function coquille(rel, e) {
   var url = BASE + rel;
   return caches.open(N.CACHE_C).then(function (c) {
     return c.match(url, { ignoreSearch: true }).then(function (r) {
-      var maj = fetch(url, { cache: 'no-cache' }).then(function (rep) {
+      var ctl = self.AbortController ? new AbortController() : null, m = setTimeout(function () { if (ctl) ctl.abort(); }, 20000);
+      var maj = fetch(url, { cache: 'no-cache', signal: ctl ? ctl.signal : undefined }).then(function (rep) {
         return rep.ok ? c.put(url, rep.clone()).then(function () { return rep; }) : rep;
-      });
+      }).then(function (rep) { clearTimeout(m); return rep; }, function (err) { clearTimeout(m); throw err; });
       if (r) { e.waitUntil(maj.catch(function () {})); return r; }
       return maj;
     });
@@ -186,10 +197,12 @@ function reponse(req, f, cle) {
   });
 }
 
-function page(statut, texte) {
+function page(statut, texte, encore) {
   var html = '<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-    '<title>Ancêtres</title><style>body{margin:0;background:#faf9f5;color:#141413;font:400 21px/1.5 Georgia,serif;padding:64px 24px;text-align:center}' +
-    'a{display:inline-block;margin-top:24px;padding:14px 24px;border:1px solid #141413;color:#141413;text-decoration:none;font:600 18px/1 "Helvetica Neue",Arial,sans-serif}</style>' +
-    '<p>' + texte + '</p><a href="' + BASE + '">Revenir au début</a></html>';
+    '<title>Ancêtres</title><style>@font-face{font-family:"Newsreader";font-weight:400 700;font-display:swap;src:url(' + BASE + 'polices/serif.woff2) format("woff2")}' +
+    'body{margin:0;background:#faf9f5;color:#141413;font:400 22px/1.45 "Newsreader",Georgia,serif;padding:64px 24px;text-align:center}' +
+    'a{display:inline-block;margin-top:24px;padding:14px 24px;border:1px solid #141413;color:#141413;text-decoration:none;font:600 18px/1 "Newsreader",Georgia,serif}</style>' +
+    '<p>' + texte + '</p>' + (encore ? '<a href="' + encore.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;') + '">Réessayer</a><br>' : '') +
+    '<a href="' + BASE + '">Revenir au début</a></html>';
   return new Response(html, { status: statut, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
 }

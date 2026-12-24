@@ -18,17 +18,19 @@
   var BASE_DONNEES = 'jc-cles' + SUFFIXE, MAGASIN = 'k';
   var CACHE_D = 'jc-d' + SUFFIXE, CACHE_C = 'jc-coquille' + SUFFIXE;
 
+  // une base qui ne répond pas laissait la porte vide et le service worker muet, sans fin (24/12) : cinq secondes, un second essai, puis une erreur
   function idb() {
     return new Promise(function (ok, ko) {
-      var r = G.indexedDB.open(BASE_DONNEES, 1);
+      var r = G.indexedDB.open(BASE_DONNEES, 1), fini = false;
+      var m = setTimeout(function () { fini = true; ko(new Error('idb')); }, 5000);
       r.onupgradeneeded = function () { r.result.createObjectStore(MAGASIN); };
-      r.onsuccess = function () { ok(r.result); };
-      r.onerror = function () { ko(r.error); };
-      r.onblocked = function () { ko(new Error('bloque')); };
+      r.onsuccess = function () { if (fini) { r.result.close(); return; } clearTimeout(m); ok(r.result); };
+      r.onerror = function () { clearTimeout(m); ko(r.error); };
+      r.onblocked = function () { clearTimeout(m); ko(new Error('bloque')); };
     });
   }
   function geste(mode, f) {
-    return idb().then(function (db) {
+    return idb().catch(function (e) { if (!e || e.message !== 'idb') throw e; return idb(); }).then(function (db) {
       return new Promise(function (ok, ko) {
         var t = db.transaction(MAGASIN, mode), res;
         var q = f(t.objectStore(MAGASIN));

@@ -105,6 +105,8 @@ a{color:inherit;text-decoration:none}
   </header>
 
   <main>
+    <p class="colonne invite" id="attente" role="status" hidden>Le journal s’ouvre…</p>
+
     <form class="colonne" id="code" autocomplete="off" hidden>
       <label class="invite" for="champ" style="display:block">Tape le code pour ouvrir le journal.</label>
       <input class="champ" id="champ" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go">
@@ -142,12 +144,25 @@ a{color:inherit;text-decoration:none}
 
   function montre(id) {
     if (REFUS && id !== 'message') return;
+    clearTimeout(ATTENTE); clearTimeout(TARD); $('attente').hidden = true;
     ['code', 'prepa', 'portes', 'message'].forEach(function (k) { $(k).hidden = k !== id; });
     var el = $(id); if (el.classList.contains('arrive')) return;   // déjà là (un code faux) : rien ne clignote
     ['code', 'prepa', 'portes', 'message'].forEach(function (k) { $(k).classList.remove('arrive'); });
     void el.offsetWidth; el.classList.add('arrive');
   }
   function message(t, bouton) { $('message-texte').textContent = t; $('reessayer').hidden = !bouton; montre('message'); }
+
+  // jamais une page vide (24/12, Safari de Maël) : une ligne au bout d'une demi-seconde, un message et un bouton au bout de trente
+  var ATTENTE = null, TARD = null;
+  function patiente() {
+    clearTimeout(ATTENTE); clearTimeout(TARD);
+    ATTENTE = setTimeout(function () { ['code', 'prepa', 'portes', 'message'].forEach(function (k) { $(k).hidden = true; }); $('attente').hidden = false; }, 500);
+    TARD = setTimeout(function () { enCours = false; message('Le journal tarde à s’ouvrir.', true); }, 30000);
+  }
+  function dansLesTemps(p, ms) {
+    var m; return Promise.race([p, new Promise(function (ok, ko) { m = setTimeout(function () { ko(new Error('tard')); }, ms); })])
+      .then(function (r) { clearTimeout(m); return r; }, function (e) { clearTimeout(m); throw e; });
+  }
 
   // ---------- 1. le départ ----------
   function porteJson() {
@@ -177,7 +192,7 @@ a{color:inherit;text-decoration:none}
   }
 
   function demarrer() {
-    if (enCours || REFUS) return; enCours = true;
+    if (enCours || REFUS) return; enCours = true; patiente();
     if (!REG) inscrire(true);
     var enLigneDit = porteJson();
     Promise.all([N.lire('kek'), N.lire('etat')]).then(function (g) {
@@ -341,19 +356,65 @@ a{color:inherit;text-decoration:none}
     }).catch(function () {});
   }
 
-  // le service worker doit être en place avant d'ouvrir une page du journal
-  function pret() {
-    var attente = new Promise(function (ok, ko) { setTimeout(function () { ko(new Error('sw')); }, 20000); });
-    return Promise.race([navigator.serviceWorker.ready, attente]).then(function (reg) {
+  // Le service worker doit être en place, et répondre, avant d'ouvrir une page du journal. Safari met de côté pour de bon un
+  // service worker qui a laissé une page attendre plus de 70 secondes, une seule fois : « ready » et « controller » disent
+  // toujours oui, mais tout part au réseau, 404.html renvoie ici, et la porte repartait aussitôt vers la page demandée : 963
+  // rechargements en huit secondes, sans rien à l'écran (24/12, reproduit dans le moteur de Safari). On lui demande donc la
+  // première page du journal ; s'il ne répond pas, on l'enlève et on le remet. La clé et les fichiers gardés ne bougent pas.
+  function pret() { return enPlace(0); }
+  function enPlace(n) {
+    return dansLesTemps(navigator.serviceWorker.ready, 20000).then(function (reg) {
       if (reg.active) reg.active.postMessage('recharger');
+      return tenue();
+    }).then(function () {
       if (navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage('recharger');
+      return repond();
+    }).then(function (oui) { if (!oui) throw new Error('sw'); }).catch(function () {
+      if (n >= 2 || REFUS) throw new Error('sw');
+      return remettre().catch(function () { throw new Error('sw'); }).then(function () { return enPlace(n + 1); });
     });
+  }
+  // la page passe sous la main du service worker (« claim ») peu après son activation : quatre secondes au plus
+  function tenue() {
+    var sw = navigator.serviceWorker; if (sw.controller) return Promise.resolve();
+    return dansLesTemps(new Promise(function (ok) { sw.addEventListener('controllerchange', function () { ok(); }); }), 4000).catch(function () {});
+  }
+  // tout ce qu'il rend porte « no-store » ou 503, dans toutes ses versions ; le réseau, lui, rend le 404 de l'hébergeur
+  function repond() {
+    var p = SOM.portes[0];
+    return dansLesTemps(fetch(BASE + p.id + '/' + p.entree, { cache: 'no-store' }), 15000).then(function (r) {
+      return r.ok || r.status === 503 || r.headers.get('Cache-Control') === 'no-store';
+    }, function () { return false; });
+  }
+  function remettre() {
+    var sw = navigator.serviceWorker;
+    // sans réseau on ne l'enlève pas : il ne pourrait pas revenir
+    return dansLesTemps(fetch('sw.js', { cache: 'no-store' }), 10000).then(function (r) {
+      if (!r.ok) throw new Error('sw');
+      return sw.getRegistration('./');
+    }).then(function (reg) { return reg ? dansLesTemps(reg.unregister(), 5000) : null; }).then(function () {
+      return dansLesTemps(sw.register('sw.js', { scope: './' }), 15000);
+    }).then(function (reg) {
+      REG = reg;
+      var w = reg.installing || reg.waiting || reg.active;
+      if (!w || w.state === 'activated') return;
+      return dansLesTemps(new Promise(function (ok) { w.addEventListener('statechange', function () { if (w.state === 'activated' || w.state === 'redundant') ok(); }); }), 15000);
+    });
+  }
+  // deux fois la même page en quinze secondes : on ne repart pas une troisième fois, les portes s'affichent
+  function tourne(cible) {
+    try {
+      var r = JSON.parse(sessionStorage.getItem('jc-retour') || 'null'), t = Date.now();
+      r = r && r.v === cible && t - r.t < 15000 ? { v: cible, t: r.t, n: r.n + 1 } : { v: cible, t: t, n: 1 };
+      sessionStorage.setItem('jc-retour', JSON.stringify(r));
+      return r.n > 2;
+    } catch (x) { return false; }
   }
 
   // ---------- 4. les portes ----------
   function ouvrir() {
     var cible = versValide();
-    if (cible) { location.replace(cible); return; }
+    if (cible && !tourne(cible)) { location.replace(cible); return; }
     var ul = $('portes'), images = []; ul.innerHTML = '';
     ul.style.setProperty('--n', Math.min(SOM.portes.length, 3));
     SOM.portes.forEach(function (p) {
@@ -415,6 +476,7 @@ a{color:inherit;text-decoration:none}
     var m = e && e.message;
     if (m === 'reseau') return message('Il faut le wifi pour finir de préparer le journal. Rien n’est perdu : il reprendra là où il s’est arrêté.', true);
     if (m === 'disparu' && !panne.reprise) { panne.reprise = true; return demarrer(); }   // une nouvelle version vient d'être publiée : on repart d'elle
+    if (m === 'sw') return message('Le journal ne s’est pas ouvert. ' + (navigator.standalone ? 'Ferme-le complètement, puis rouvre-le.' : 'Ferme Safari complètement, puis rouvre cette page.'), true);
     if (e && (e.name === 'QuotaExceededError' || /quota/i.test(String(e)))) return message('Cet appareil n’a plus assez de place pour garder le journal.', true);
     message('Le journal ne s’est pas ouvert. Réessaie dans un moment.', true);
   }
