@@ -421,7 +421,7 @@ a{color:inherit;text-decoration:none}
   $('reessayer').addEventListener('click', demarrer);
   addEventListener('online', function () { if (!$('message').hidden) demarrer(); });
 
-  if (!('serviceWorker' in navigator) || !window.crypto || !crypto.subtle || !window.indexedDB || !window.caches) {
+  if (!navigator.serviceWorker || !window.crypto || !crypto.subtle || !window.indexedDB || !window.caches) {
     refuser();
     return;
   }
