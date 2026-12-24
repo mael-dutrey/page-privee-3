@@ -2,7 +2,7 @@
 // Toute adresse sous une porte (son nom n'est écrit que dans le sommaire chiffré) est servie depuis le fichier chiffré
 // gardé sur l'appareil, déchiffré à la demande avec la clé d'IndexedDB. Il ne garde rien en mémoire qu'il ne sache
 // relire : arrêté par le système, il repart de la clé et du cache.
-// gabarit fd0f00b11e0dd13b
+// gabarit 34447a6a543b344c
 importScripts('noyau.js');
 var N = self.NOYAU;
 var BASE = self.registration.scope;                 // se termine par « / »

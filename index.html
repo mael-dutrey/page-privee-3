@@ -136,11 +136,12 @@ a{color:inherit;text-decoration:none}
   var $ = function (id) { return document.getElementById(id); };
   var FLECHE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   var VERS = new URLSearchParams(location.search).get('vers');
-  var ET = null, PJ = null, KEK = null, CLE = null, SOM = null, REG = null, enCours = false;
+  var ET = null, PJ = null, KEK = null, CLE = null, SOM = null, REG = null, enCours = false, REFUS = false;
 
   try { $('date').textContent = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); } catch (x) {}
 
   function montre(id) {
+    if (REFUS && id !== 'message') return;
     ['code', 'prepa', 'portes', 'message'].forEach(function (k) { $(k).hidden = k !== id; });
     var el = $(id); if (el.classList.contains('arrive')) return;   // déjà là (un code faux) : rien ne clignote
     ['code', 'prepa', 'portes', 'message'].forEach(function (k) { $(k).classList.remove('arrive'); });
@@ -158,8 +159,26 @@ a{color:inherit;text-decoration:none}
             function () { clearTimeout(minuteur); return null; });
   }
 
+  // Le petit programme (sw.js) qui déchiffre chaque page. Certains navigateurs intégrés à une application le refusent : la porte
+  // demandait alors le code, gardait 85 Mo, puis restait à « 100 % » (24/12, navigateur de l'application Claude). Refusé deux fois
+  // alors que sw.js répond, on le dit tout de suite, avant le code ; sans réseau, on ne conclut rien et « Réessayer » recommence.
+  function inscrire(encore) {
+    return navigator.serviceWorker.register('sw.js', { scope: './' }).then(function (r) { REG = r; }, function () {
+      return fetch('sw.js', { cache: 'no-store' }).then(function (rep) { return rep.ok; }, function () { return false; }).then(function (la) {
+        if (!la) return;
+        if (encore) return new Promise(function (ok) { setTimeout(ok, 800); }).then(function () { return inscrire(false); });
+        refuser();
+      });
+    });
+  }
+  function refuser() {
+    REFUS = true;
+    message('Ce navigateur ne peut pas ouvrir le journal. Copie l’adresse de cette page et ouvre-la dans Safari.', false);
+  }
+
   function demarrer() {
-    if (enCours) return; enCours = true;
+    if (enCours || REFUS) return; enCours = true;
+    if (!REG) inscrire(true);
     var enLigneDit = porteJson();
     Promise.all([N.lire('kek'), N.lire('etat')]).then(function (g) {
       // un journal déjà gardé en entier n'attend pas un wifi muet (la page restait vide 8 secondes, 23/12) : une seconde et demie,
@@ -296,6 +315,7 @@ a{color:inherit;text-decoration:none}
     avance();
     var i = 0, PARALLELE = 4;
     function un() {
+      if (REFUS) return Promise.reject(new Error('navigateur'));
       if (i >= manque.length) return Promise.resolve();
       var n = manque[i++];
       return N.blob(BASE, n, true).then(function () { fait += N.tailleBlob(tailles[n]); avance(); return un(); });
@@ -391,6 +411,7 @@ a{color:inherit;text-decoration:none}
 
   // ---------- 5. ce qui peut rater ----------
   function panne(e) {
+    if (REFUS) return;
     var m = e && e.message;
     if (m === 'reseau') return message('Il faut le wifi pour finir de préparer le journal. Rien n’est perdu : il reprendra là où il s’est arrêté.', true);
     if (m === 'disparu' && !panne.reprise) { panne.reprise = true; return demarrer(); }   // une nouvelle version vient d'être publiée : on repart d'elle
@@ -401,10 +422,9 @@ a{color:inherit;text-decoration:none}
   addEventListener('online', function () { if (!$('message').hidden) demarrer(); });
 
   if (!('serviceWorker' in navigator) || !window.crypto || !crypto.subtle || !window.indexedDB || !window.caches) {
-    message('Ce navigateur ne peut pas ouvrir le journal. Ouvre ce lien avec Safari.', false);
+    refuser();
     return;
   }
-  navigator.serviceWorker.register('sw.js', { scope: './' }).then(function (r) { REG = r; }, function () {});
   demarrer();
 })();
 </script>
